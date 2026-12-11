@@ -133,7 +133,7 @@ preflight-bounded work to an agent before deterministic execution. `after` runs
 deterministic processing first and then starts an agent with the resulting
 receipts. Hard-stop receipts are not retry authority.
 
-If the installed canonical queue tooling is unavailable, `pj` keeps processing
+Under `auto`, `before` and `after`, if the canonical tooling is unavailable, `pj` keeps processing
 bounded and tells the operator to refresh the shared skill rather than inventing
 GitHub Project semantics locally.
 
@@ -222,3 +222,22 @@ Run the complete offline suite:
 ```bash
 for f in tests/*.sh; do bash "$f"; done
 ```
+
+## Scheduled deterministic administration
+
+For an unattended scheduler, use `PJ_WORKSPACE=/absolute/workspace pj -i --agent never`
+(optionally add exact `--repo OWNER/REPO --project KEY --subproject KEY` selectors).
+No schedule is installed by pj. Set PATH explicitly in your scheduler.
+Install Bash, Python 3, authenticated `gh` with repository and Project access,
+and the optional `projects` CLI for deterministic writes. Refresh the canonical
+managed helper with `pj --update-skill`; it must advertise
+`github-projects/queue-unattended/v1`. Upgrade pj first, then refresh the skill
+before enabling this invocation. No matching CLI/helper package version is required.
+
+`never` does not select a backend or start/prompt an agent. Prose, unsupported
+requests and mandatory reviews of either timing stay queued without writes.
+Each skipped candidate is reported, followed by success/skipped/blocked counts.
+An empty queue exits quietly with 0; skips also exit 0. Missing/incompatible
+helpers or tools, preflight/access failures, blocked receipts, partial writes
+and failed readback exit nonzero. Ordinary `auto`, `before` and `after` policies
+retain their existing fallback and review behaviour.

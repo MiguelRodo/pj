@@ -38,6 +38,10 @@ import json
 import os
 import sys
 
+if sys.argv[1:] == ["--capabilities"]:
+    print("github-projects/queue-unattended/v1")
+    raise SystemExit(0)
+
 status = os.environ.get("PJ_TEST_EXECUTE_STATUS") or "applied_verified"
 log = os.environ.get("PJ_TEST_EXECUTE_LOG")
 if log:
@@ -240,6 +244,40 @@ assert_contains "$after_agent" 'codex'
 assert_contains "$after_agent" 'Because --agent=after was requested'
 assert_contains "$after_agent" '"status":"applied_verified"'
 assert_contains "$after_agent" 'review all receipts after deterministic processing, but mutate only actionable unfinished packets'
+
+if PJ_TEST_PREFLIGHT_STATUS=fail run_pj_with_preflight -i --agent never >/dev/null 2>&1; then
+  echo 'unattended ignored failed preflight' >&2
+  exit 1
+fi
+
+# Unattended policy never selects a backend, even with an invalid saved default.
+for status in applied_verified needs_agent review_required blocked partial_failure fail; do
+  set +e
+  output="$(PJ_DEFAULT_BACKEND=invalid PJ_QUEUE_EXECUTE_SCRIPT="$tmp/executor.py" PJ_TEST_EXECUTE_STATUS="$status" run_pj_with_preflight -i --agent never --repo octo/issues --project personal --subproject monitoring 2>&1)"
+  code=$?
+  set -e
+  assert_not_contains "$output" 'unsupported backend'
+  assert_not_contains "$output" '<exec>'
+  case "$status" in
+    applied_verified|needs_agent|review_required) [ "$code" -eq 0 ] || exit 1 ;;
+    *) [ "$code" -ne 0 ] || exit 1 ;;
+  esac
+  case "$status" in
+    needs_agent|review_required) assert_contains "$output" '1 skipped' ;;
+  esac
+done
+quiet="$(PJ_DEFAULT_BACKEND=invalid PJ_TEST_PREFLIGHT_STATUS=empty run_pj_with_preflight -i --agent never)" || exit 1
+[ -z "$quiet" ] || exit 1
+for helper in "$tmp/missing" "$tmp/preflight"; do
+  if PJ_QUEUE_EXECUTE_SCRIPT="$helper" run_pj_with_preflight -i --agent never >/dev/null 2>&1; then
+    echo 'unattended accepted missing/incompatible helper' >&2
+    exit 1
+  fi
+done
+if run_pj -i --agent never >/dev/null 2>&1; then
+  echo 'unattended accepted missing preflight' >&2
+  exit 1
+fi
 
 # No selector preserves the cross-repository queue request.
 all_repos="$(PJ_BACKEND=codex run_pj --implement-issues)" || exit 1
