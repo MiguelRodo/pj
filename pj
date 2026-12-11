@@ -42,7 +42,7 @@ Queue options:
   -r, --repo REPO                     Restrict queue processing to REPO or OWNER/REPO
   --project PROJECT                   Restrict queue processing to a managed Project
   --subproject SUBPROJECT             Restrict queue processing to a configured sub-project
-  --agent auto|before|after           Choose when an agent runs around deterministic processing
+  --agent auto|before|after|never     Choose when an agent runs around deterministic processing
 
 Project setup:
   --init [setup options]              Onboard by Project and optional sub-project intent
@@ -340,28 +340,8 @@ fi
 
 cd "$workspace" || exit 1
 
-launcher_name="$(basename "$0")"
-case "$launcher_name" in
-  pja)
-    backend="antigravity"
-    ;;
-  pjcp)
-    backend="copilot"
-    ;;
-  pjcd)
-    backend="codex"
-    ;;
-  *)
-    if [ -n "${PJ_BACKEND:-}" ]; then
-      backend="$PJ_BACKEND"
-    else
-      backend="$(configured_default_backend)" || {
-        echo "pj: configured default backend is invalid" >&2
-        exit 2
-      }
-    fi
-    ;;
-esac
+backend=""
+backend_set=0
 
 queue_mode=0
 queue_flag=""
@@ -399,10 +379,12 @@ while [ "$#" -gt 0 ]; do
         exit 2
       fi
       backend="$2"
+      backend_set=1
       shift 2
       ;;
     --backend=*)
       backend="${1#--backend=}"
+      backend_set=1
       shift
       ;;
     -o|--oneshot|--one-shot)
@@ -473,8 +455,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-backend="$(backend_or_error "$backend")" || exit $?
-
 case "$session_mode" in
   interactive)
     interactive=1
@@ -532,10 +512,10 @@ if [ "$queue_agent_policy_set" -eq 1 ] && [ "$queue_mode" -eq 0 ]; then
 fi
 
 case "$queue_agent_policy" in
-  auto|before|after)
+  auto|before|after|never)
     ;;
   *)
-    echo "pj: --agent must be auto, before or after" >&2
+    echo "pj: --agent must be auto, before, after or never" >&2
     exit 2
     ;;
 esac
@@ -620,7 +600,7 @@ if [ "$queue_mode" -eq 1 ] && queue_preflight_path="$(queue_preflight_script)"; 
   queue_preflight_status="$(printf '%s\n' "$queue_preflight_output" | awk -F '\t' '$1 == "status" { print $2; exit }')"
   case "$queue_preflight_status" in
     empty)
-      echo "pj: queue preflight found no matching open queue items."
+      [ "$queue_agent_policy" = "never" ] || echo "pj: queue preflight found no matching open queue items."
       exit 0
       ;;
     unmatched)
@@ -639,6 +619,10 @@ if [ "$queue_mode" -eq 1 ] && queue_preflight_path="$(queue_preflight_script)"; 
       ;;
   esac
 elif [ "$queue_mode" -eq 1 ]; then
+  if [ "$queue_agent_policy" = "never" ]; then
+    echo "pj: unattended preflight unavailable; run 'pj --update-skill'." >&2
+    exit 1
+  fi
   echo "pj: queue preflight is unavailable; run 'pj --update-skill'. Falling back to agent discovery." >&2
 fi
 
@@ -650,6 +634,17 @@ queue_receipts=()
 
 if [ "$queue_preflight_status" = "ready" ] && [ "$queue_agent_policy" != "before" ]; then
   if command -v python3 >/dev/null 2>&1 && queue_execute_path="$(queue_execute_script)"; then
+    execute_args=()
+    if [ "$queue_agent_policy" = "never" ]; then
+      if ! capability="$(python3 "$queue_execute_path" --capabilities)" || [ "$capability" != "github-projects/queue-unattended/v1" ]; then
+        echo "pj: unattended executor missing or incompatible; run 'pj --update-skill'." >&2
+        exit 1
+      fi
+      execute_args+=(--unattended)
+    fi
+    queue_success_count=0
+    queue_skipped_count=0
+    queue_blocked_count=0
     queue_deterministic_ran=1
     while IFS=$'\t' read -r kind repository number url project_identity sub_key root contract; do
       [ "$kind" = "candidate" ] || continue
@@ -657,7 +652,7 @@ if [ "$queue_preflight_status" = "ready" ] && [ "$queue_agent_policy" != "before
         echo "pj: queue preflight candidate is missing its resolved contract path" >&2
         exit 1
       fi
-      if ! receipt="$(python3 "$queue_execute_path" --contract "$contract" --root "$root" --repository "$repository" --issue "$number")"; then
+      if ! receipt="$(python3 "$queue_execute_path" --contract "$contract" --root "$root" --repository "$repository" --issue "$number" "${execute_args[@]}")"; then
         echo "pj: deterministic queue executor failed for $repository#$number" >&2
         exit 1
       fi
@@ -667,14 +662,30 @@ if [ "$queue_preflight_status" = "ready" ] && [ "$queue_agent_policy" != "before
       fi
       queue_receipts+=("$receipt")
       case "$receipt_status" in
+        applied_verified)
+          queue_success_count=$((queue_success_count + 1))
+          ;;
         needs_agent|review_required)
           queue_escalation_count=$((queue_escalation_count + 1))
+          queue_skipped_count=$((queue_skipped_count + 1))
+          if [ "$queue_agent_policy" = "never" ]; then
+            echo "pj: skipped $repository#$number ($receipt_status); left queued."
+          fi
           ;;
         blocked|partial_failure)
           queue_terminal_failure=1
+          queue_blocked_count=$((queue_blocked_count + 1))
+          if [ "$queue_agent_policy" = "never" ]; then
+            echo "pj: failed $repository#$number ($receipt_status)." >&2
+          fi
           ;;
       esac
     done <<<"$queue_preflight_output"
+
+    if [ "$queue_agent_policy" = "never" ]; then
+      echo "pj: unattended queue: $queue_success_count succeeded, $queue_skipped_count skipped, $queue_blocked_count blocked/failed."
+      exit "$queue_terminal_failure"
+    fi
 
     if [ "$queue_agent_policy" = "auto" ] && [ "$queue_escalation_count" -eq 0 ]; then
       if [ "$queue_terminal_failure" -eq 1 ]; then
@@ -686,6 +697,10 @@ if [ "$queue_preflight_status" = "ready" ] && [ "$queue_agent_policy" != "before
       exit 0
     fi
   else
+    if [ "$queue_agent_policy" = "never" ]; then
+      echo "pj: unattended executor unavailable (python3 required); run 'pj --update-skill'." >&2
+      exit 1
+    fi
     echo "pj: deterministic queue executor is unavailable; run 'pj --update-skill'. Falling back to bounded agent processing." >&2
   fi
 fi
@@ -745,6 +760,32 @@ if [ "$queue_mode" -eq 1 ]; then
 
   set -- "$queue_prompt"
 fi
+
+if [ "$backend_set" -eq 0 ]; then
+  launcher_name="$(basename "$0")"
+  case "$launcher_name" in
+    pja)
+      backend="antigravity"
+      ;;
+    pjcp)
+      backend="copilot"
+      ;;
+    pjcd)
+      backend="codex"
+      ;;
+    *)
+      if [ -n "${PJ_BACKEND:-}" ]; then
+        backend="$PJ_BACKEND"
+      else
+        backend="$(configured_default_backend)" || {
+          echo "pj: configured default backend is invalid" >&2
+          exit 2
+        }
+      fi
+      ;;
+  esac
+fi
+backend="$(backend_or_error "$backend")" || exit $?
 
 # Parse the request once so every backend has identical dash-safe semantics.
 # Without an explicit `--`, only the leading run of dash-prefixed tokens is

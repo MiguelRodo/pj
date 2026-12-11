@@ -160,6 +160,9 @@ only for canonical `needs_agent` fallback or mandatory `review_required`
 receipts; `blocked` and `partial_failure` are hard-stop evidence, not retry
 authority. `--agent=before` deliberately bypasses deterministic execution;
 `--agent=after` executes first and then supplies exact receipts to the agent.
+`--agent=never` requires a capability-checked canonical unattended executor; it
+never selects a backend or falls back to agent processing. Both required review
+timings must be skipped before any mutation within that executor.
 Reusable discovery, authority, contract parsing, mutation and readback stay in
 `github-projects`; `pj` must not grow a second queue model. If the installed
 preflight or executor is unavailable, preserve bounded agent processing with a
