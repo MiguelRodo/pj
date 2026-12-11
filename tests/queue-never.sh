@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as raw:
         path.chmod(0o755)
     preflight = tmp / 'preflight'
     preflight.write_text('''#!/usr/bin/env bash
-[ "$*" = "--workspace $PJ_WORKSPACE --repo octo/issues --project projects --subproject example" ] || exit 99
+[ "$*" = "--capabilities" ] && { echo github-projects/queue-unattended-discovery/v1; exit 0; }
+[ "$*" = "--workspace $PJ_WORKSPACE --unattended --repo octo/issues --project projects --subproject example" ] || exit 99
 printf 'status\\tready\\ncandidate\\tocto/issues\\t42\\thttps://example.invalid/42\\tprojects\\texample\\t%s\\t%s\\n' "$PJ_WORKSPACE" "$PJ_WORKSPACE/project.md"
 ''')
     for scenario, expected in [('happy', 0), ('before', 0), ('after', 0),
@@ -59,3 +60,4 @@ printf 'status\\tready\\ncandidate\\tocto/issues\\t42\\thttps://example.invalid/
         assert not (tmp / 'config').exists()
 print('pj unattended canonical entry-point tests passed')
 PY
+PJ_TEST_LAUNCHER="${PJ_TEST_LAUNCHER:-$root/pj}" python3 "$root/.agents/skills/github-projects/tests/test-unattended-discovery.py"
