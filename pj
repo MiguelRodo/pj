@@ -585,9 +585,17 @@ print(status)' <<<"$1"
 queue_preflight_output=""
 queue_preflight_status=""
 queue_preflight_path=""
+queue_discovery_skipped=0
 
 if [ "$queue_mode" -eq 1 ] && queue_preflight_path="$(queue_preflight_script)"; then
   preflight_args=(--workspace "$workspace")
+  if [ "$queue_agent_policy" = "never" ]; then
+    if ! capability="$(bash "$queue_preflight_path" --capabilities)" || [ "$capability" != "github-projects/queue-unattended-discovery/v1" ]; then
+      echo "pj: unattended discovery missing or incompatible; run 'pj --update-skill'." >&2
+      exit 1
+    fi
+    preflight_args+=(--unattended)
+  fi
   [ -z "$repo_selector" ] || preflight_args+=(--repo "$repo_selector")
   [ -z "$project_selector" ] || preflight_args+=(--project "$project_selector")
   [ -z "$subproject_selector" ] || preflight_args+=(--subproject "$subproject_selector")
@@ -598,8 +606,24 @@ if [ "$queue_mode" -eq 1 ] && queue_preflight_path="$(queue_preflight_script)"; 
   fi
 
   queue_preflight_status="$(printf '%s\n' "$queue_preflight_output" | awk -F '\t' '$1 == "status" { print $2; exit }')"
+  if [ "$queue_agent_policy" = "never" ]; then
+    while IFS=$'\t' read -r kind count reason; do
+      [ "$kind" = "skipped" ] || continue
+      if ! [[ "$count" =~ ^[1-9][0-9]{0,8}$ ]] || [ "$reason" != "unresolved_context" ]; then
+        echo "pj: invalid discovery skip receipt" >&2
+        exit 1
+      fi
+      queue_discovery_skipped=$((queue_discovery_skipped + count))
+    done <<<"$queue_preflight_output"
+    if [ "$queue_discovery_skipped" -gt 0 ]; then
+      echo "pj: skipped $queue_discovery_skipped item(s) with unresolved Project context; left queued."
+    fi
+  fi
   case "$queue_preflight_status" in
     empty)
+      if [ "$queue_discovery_skipped" -gt 0 ]; then
+        echo "pj: unattended queue: 0 succeeded, $queue_discovery_skipped skipped, 0 blocked/failed."
+      fi
       [ "$queue_agent_policy" = "never" ] || echo "pj: queue preflight found no matching open queue items."
       exit 0
       ;;
@@ -643,7 +667,7 @@ if [ "$queue_preflight_status" = "ready" ] && [ "$queue_agent_policy" != "before
       execute_args+=(--unattended)
     fi
     queue_success_count=0
-    queue_skipped_count=0
+    queue_skipped_count="$queue_discovery_skipped"
     queue_blocked_count=0
     queue_deterministic_ran=1
     while IFS=$'\t' read -r kind repository number url project_identity sub_key root contract; do

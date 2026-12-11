@@ -14,10 +14,20 @@ done
 
 cat > "$tmp/preflight" <<'EOF'
 #!/usr/bin/env bash
+if [ "$*" = "--capabilities" ]; then
+  echo github-projects/queue-unattended-discovery/v1
+  exit 0
+fi
 case "${PJ_TEST_PREFLIGHT_STATUS:-ready}" in
   ready)
     printf 'status\tready\n'
     printf 'candidate\tMiguelRodo/issues\t42\thttps://github.com/MiguelRodo/issues/issues/42\tpersonal\tmonitoring\t%s\t%s\n' "$PJ_WORKSPACE/issues_miguel" "$PJ_WORKSPACE/issues_miguel/.projects/projects/personal.md"
+    ;;
+  skipped)
+    printf 'status\tempty\nskipped\t2\tunresolved_context\n'
+    ;;
+  invalid_skip)
+    printf 'status\tempty\nskipped\tbad\tunresolved_context\n'
     ;;
   empty)
     printf 'status\tempty\n'
@@ -268,6 +278,17 @@ for status in applied_verified needs_agent review_required blocked partial_failu
 done
 quiet="$(PJ_DEFAULT_BACKEND=invalid PJ_TEST_PREFLIGHT_STATUS=empty run_pj_with_preflight -i --agent never)" || exit 1
 [ -z "$quiet" ] || exit 1
+output="$(PJ_DEFAULT_BACKEND=invalid PJ_TEST_PREFLIGHT_STATUS=skipped run_pj_with_preflight -i --agent never)" || exit 1
+assert_contains "$output" '0 succeeded, 2 skipped, 0 blocked/failed'
+if PJ_TEST_PREFLIGHT_STATUS=invalid_skip run_pj_with_preflight -i --agent never >/dev/null 2>&1; then
+  echo 'unattended accepted invalid skip count' >&2
+  exit 1
+fi
+printf '#!/usr/bin/env bash\nprintf "status\\tempty\\n"\n' > "$tmp/old-preflight"
+if PJ_QUEUE_PREFLIGHT_SCRIPT="$tmp/old-preflight" run_pj -i --agent never >/dev/null 2>&1; then
+  echo 'unattended accepted incompatible discovery' >&2
+  exit 1
+fi
 for helper in "$tmp/missing" "$tmp/preflight"; do
   if PJ_QUEUE_EXECUTE_SCRIPT="$helper" run_pj_with_preflight -i --agent never >/dev/null 2>&1; then
     echo 'unattended accepted missing/incompatible helper' >&2

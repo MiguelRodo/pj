@@ -233,6 +233,12 @@ and the optional `projects` CLI for deterministic writes. Refresh the canonical
 managed helper with `pj --update-skill`; it must advertise
 `github-projects/queue-unattended/v1`. Upgrade pj first, then refresh the skill
 before enabling this invocation. No matching CLI/helper package version is required.
+Preflight must also advertise `github-projects/queue-unattended-discovery/v1`.
+Prose with zero or multiple relevant managed memberships stays queued without
+inferring a Project; discovery reports a bounded aggregate skip count and
+continues with independently resolved candidates. Interactive preflight still
+requires explicit resolution. Malformed or edited structured authority remains
+a failure.
 
 `never` does not select a backend or start/prompt an agent. Prose, unsupported
 requests and mandatory reviews of either timing stay queued without writes.
