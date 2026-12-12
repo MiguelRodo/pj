@@ -1,14 +1,21 @@
-# Local `pj` operator
+# Launch an agent with pj
 
-`pj` is Miguel's local launcher and maintenance tool for managed projects. It runs
-the selected local agent in `${PJ_WORKSPACE:-~/planning}`. The backend shorthands
-are `pja` for Google Antigravity, `pjcp` for GitHub Copilot CLI and `pjcd` for
-Codex.
+Run `pj` to start your chosen agent in `~/planning` or the directory set by
+`PJ_WORKSPACE`. Use it when you want to work across managed repositories.
+You can also open a single checkout in your usual agent without installing pj.
 
-`pj` is separate from the optional `projects` CLI. `pj` launches and orchestrates
-agents; `projects` performs supported deterministic GitHub Project operations.
-See the [`projects` CLI guide](https://github.com/MiguelRodo/github-projects-skill/blob/main/docs/cli.md)
-for that tool.
+| What you want | What to use |
+| --- | --- |
+| Check the selected agent without launching it | `pj --show-default` |
+| Start Codex, Copilot or Antigravity for one session | `pjcd`, `pjcp` or `pja` |
+| Add the [github-projects skill](https://github.com/MiguelRodo/github-projects-skill) to the current repository | `pj --add-skill` |
+| Connect the current repository to a GitHub Project | `pj --init` |
+| Check an existing repository’s Project configuration | `projects contract validate --root .` with the optional [projects CLI](https://github.com/MiguelRodo/github-projects-skill/blob/main/docs/cli.md) |
+
+The skill tells the agent how to handle issues and Project fields. The
+`projects` command can perform common operations directly. The similarly
+named [project-bootstrap skill](https://miguelrodo.github.io/projects/) is for
+setting up a wider project across Drive, GitHub and ChatGPT.
 
 ## Install
 
@@ -27,7 +34,8 @@ track unreleased commits on `main`.
 Alternatively, with `setupmjr` installed:
 
 ```bash
-setupmjr project --pj
+setupmjr install --pj
+pj --show-default
 ```
 
 `setupmjr` follows the floating `v0` release tag. For a direct checkout of that
@@ -38,6 +46,10 @@ git clone --depth 1 --branch v0 --single-branch https://github.com/MiguelRodo/pj
 cd pj
 bash install.sh
 ```
+
+The user installer creates the planning workspace and adds managed sections
+to your home and workspace `AGENTS.md` files. It does not sign you in to an agent.
+Check `pj --help` and `pj --show-default` before starting a session.
 
 The installer chooses a user bin directory and records it so later installs can
 migrate installer-owned launchers safely. Set `PJ_BIN_DIR` when you want a
@@ -173,8 +185,10 @@ repository-backed single and multiple Projects. Choosing a separate issue
 store enters the same semantic reconciliation flow. The canonical skill owns
 all contract and routing logic; `pj` installs it when needed and forwards setup
 arguments to its `init-project.sh`. Python 3 is required for semantic setup.
-Standard fields and the Backlog view can be set up with the optional `projects`
-CLI; see the skill's onboarding reference.
+With the optional `projects` CLI installed, guided setup can apply standard
+fields and the Backlog view to the live Project. Organisation-wide schema
+changes require separate approval. To install just the skill, stop after
+`pj --add-skill`. Check that `gh skill install --help` works first.
 
 For the lower-level operation that only adds the shared skill, use:
 
