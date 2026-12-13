@@ -456,45 +456,66 @@ prefix_rule(
 # pj-agy-subagent:end
 EOF_RULES
 
-install -m 0644 "$script_dir/self-update.py" "$skill_data_dir/self-update.py" || exit 1
+# Stage on each destination filesystem. The old launcher and the new one
+# share their helpers, so keep the old files until the install record commits.
+bin_stage="$(mktemp -d "$launcher_dir/.pj-install.XXXXXX")" || exit 1
+data_stage=""
+record=""
+published=()
+backups=()
+cleanup_install() {
+  local i status=0
+  for ((i=${#published[@]}-1; i>=0; i--)); do
+    if [ -f "${backups[i]}" ]; then
+      mv -f "${backups[i]}" "${published[i]}" ||
+        { echo "pj: restore ${published[i]} from ${backups[i]}" >&2; status=1; }
+    else
+      rm -f "${published[i]}" || status=1
+    fi
+  done
+  if [ -n "$record" ]; then rm -f "$record"; fi
+  if [ "$status" -ne 0 ]; then return 1; fi
+  if [ -n "$data_stage" ]; then rm -rf "$data_stage"; fi
+  rm -rf "$bin_stage"
+}
+trap cleanup_install EXIT
+data_stage="$(mktemp -d "$skill_data_dir/.pj-install.XXXXXX")" || exit 1
+record="$(mktemp "$config_dir/.install-bin-dir.XXXXXX")" || exit 1
+printf '%s\n' "$launcher_dir" > "$record" || exit 1
 release_version="${PJ_RELEASE_VERSION:-}"
 if [ -z "$release_version" ] && [ -e "$script_dir/.git" ]; then
   release_version="$(git -C "$script_dir" describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
 fi
-marker="$(mktemp "$skill_data_dir/.version.XXXXXX")" || exit 1
-printf '%s\n' "${release_version#v}" > "$marker" && mv -f "$marker" "$skill_data_dir/release-version" || exit 1
-install -m 0755 "$skill_update_source" "$skill_update_logic_target" || exit 1
-# Publish only after guidance succeeded. Track newly created entries for retry.
-record="$(mktemp "$config_dir/.install-bin-dir.XXXXXX")" || exit 1
-created=()
-cleanup_install() {
-  rm -f "$record"
-  if [ -n "${wrapper:-}" ]; then rm -f "$wrapper"; fi
-  if [ "${#created[@]}" -gt 0 ]; then rm -f "${created[@]}"; fi
-}
-trap cleanup_install EXIT
-printf '%s\n' "$launcher_dir" > "$record" || exit 1
-for entry in "$launcher_target" "$skill_update_target" "$launcher_dir"/{pja,pjcp,pjcd}; do
-  if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then created+=("$entry"); fi
-done
-install -m 0755 "$launcher_source" "$launcher_target" || exit 1
-wrapper="$(mktemp "$launcher_dir/.pj-update-skills.XXXXXX")" || exit 1
-cat > "$wrapper" <<'EOF_WRAPPER' || exit 1
+(umask 077; printf '%s\n' "${release_version#v}" > "$data_stage/release-version") || exit 1
+install -m 0644 "$script_dir/self-update.py" "$data_stage/self-update.py" || exit 1
+install -m 0755 "$skill_update_source" "$data_stage/update-managed-skills.sh" || exit 1
+install -m 0755 "$launcher_source" "$bin_stage/pj" || exit 1
+cat > "$bin_stage/pj-update-skills" <<'EOF_WRAPPER' || exit 1
 #!/usr/bin/env bash
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
 exec "$script_dir/pj" --update-skill "$@"
 EOF_WRAPPER
-chmod 0755 "$wrapper" && mv -f "$wrapper" "$skill_update_target" || exit 1
+chmod 0755 "$bin_stage/pj-update-skills" || exit 1
 for alias_name in pja pjcp pjcd; do
-  ln -sfn "$launcher_target" "$launcher_dir/$alias_name" || exit 1
+  if [ ! -L "$launcher_dir/$alias_name" ]; then
+    ln -s "$launcher_target" "$bin_stage/$alias_name" || exit 1
+  fi
 done
 
+for entry in "$bin_stage"/* "$data_stage"/*; do
+  target="${entry%/*/*}/${entry##*/}"
+  if [ -f "$target" ]; then ln "$target" "$entry.old" || exit 1; fi
+  mv -f "$entry" "$target" || exit 1
+  published+=("$target")
+  backups+=("$entry.old")
+done
+mv -f "$record" "$install_bin_dir_file" || exit 1
+published=()
+trap - EXIT
+cleanup_install || exit 1
 if managed_link_points_to "$legacy_copilot_target" "$launcher_target"; then
   rm -f "$legacy_copilot_target" || exit 1
 fi
-
-mv -f "$record" "$install_bin_dir_file" || exit 1
-trap - EXIT
 remove_previous_managed_install "${previous_launcher_dir:-}" || exit 1
 
 printf 'Installed pj at %s\n' "$launcher_target"

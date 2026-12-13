@@ -76,6 +76,7 @@ for name in pj pj-update-skills pja pjcp pjcd; do
   [ ! -e "$XDG_CONFIG_HOME/pj/install-bin-dir" ]
   rm "$PJ_BIN_DIR/$name"
 done
+export XDG_DATA_HOME="$HOME/data"
 chmod 0775 "$HOME/.local"
 if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
 chmod 0755 "$HOME/.local"
@@ -99,7 +100,27 @@ cp "$PJ_BIN_DIR/pj" "$tmp/original"
 [ "$(pj --show-default)" = codex ]
 pj -- self-update | grep -F self-update
 pj self-update this project | grep -F 'self-update this project'
-SCENARIO=check pj self-update --check | grep outcome=available
+# Neither an alias failure nor a late record failure may advance the old version.
+installed_files() {
+  sha256sum "$PJ_BIN_DIR/"{pj,pj-update-skills} "$XDG_DATA_HOME/pj/"{self-update.py,update-managed-skills.sh,release-version} "$XDG_CONFIG_HOME/pj/install-bin-dir"
+}
+installed_files > "$tmp/installed"
+ln() {
+  if [[ "$1" == -s && "$3" == */pja ]]; then return 1; fi
+  command ln "$@"
+}
+mv() {
+  if [[ "${3:-}" == "$XDG_CONFIG_HOME/pj/install-bin-dir" ]]; then return 1; fi
+  command mv "$@"
+}
+for failure in ln mv; do
+  export -f "${failure?}"
+  if PJ_RELEASE_VERSION=0.2.0 PJ_BIN_DIR="$HOME/bin" bash install.sh; then exit 1; fi
+  unset -f "$failure"
+  installed_files | cmp "$tmp/installed" -
+  [ ! -e "$HOME/bin/pj" ]
+  SCENARIO=check pj self-update --check | grep 'current=0.1.0 target=0.2.0 method=standalone outcome=available'
+done
 for scenario in broken pre badsignature; do
   if SCENARIO="$scenario" pj self-update; then exit 1; fi
   cmp "$PJ_BIN_DIR/pj" "$tmp/original"

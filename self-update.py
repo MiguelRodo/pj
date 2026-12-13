@@ -120,12 +120,15 @@ def update(args, launcher):
     outcome = "failed"
     try:
         require(os.getuid() != 0, "use the original installer or rebuild the image without elevation")
+        if args.install:
+            bindir = Path(os.environ.get("PJ_BIN_DIR") or HOME / ".local/bin").expanduser()
+        else:
+            bindir = launcher.parent
         local = HOME / ".local"
-        if os.path.lexists(local) and (local in DATA.parents or (launcher and local in launcher.parents)):
+        if os.path.lexists(local) and (local in DATA.parents or local in bindir.parents):
             owned(local, True)
         if args.install:
             require(not os.path.lexists(CONFIG / "install-bin-dir"), "existing installation; use pj self-update")
-            bindir = Path(os.environ.get("PJ_BIN_DIR") or HOME / ".local/bin").expanduser()
             require(bindir.is_absolute() and bindir.resolve() == bindir and HOME.resolve() in bindir.parents,
                     "choose a physical user bin directory below HOME")
             for directory in (bindir, DATA):
