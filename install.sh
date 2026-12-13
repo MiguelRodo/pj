@@ -13,7 +13,7 @@ normalise_path() {
   local value
   case "$1" in
     "~") value="$HOME" ;;
-    "~/"*) value="$HOME/${1:2}" ;;
+    \~/*) value="$HOME/${1:2}" ;;
     *) value="$1" ;;
   esac
   while [ "$value" != "/" ] && [ "${value%/}" != "$value" ]; do
@@ -83,13 +83,20 @@ skill_update_logic_target="$skill_data_dir/update-managed-skills.sh"
 skill_update_target="$launcher_dir/pj-update-skills"
 legacy_copilot_target="$launcher_dir/pjc"
 
-mkdir -p "$launcher_dir" "$config_dir" "$skill_data_dir" "$workspace" || exit 1
-
 managed_link_points_to() {
   local link target
   link="$1"
   target="$2"
   [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]
+}
+
+managed_launcher() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -Fq 'PJ_DEFAULT_BACKEND' "$1" && grep -Fq 'PJ_WORKSPACE' "$1"
+}
+
+managed_wrapper() {
+  [ -f "$1" ] && [ ! -L "$1" ] &&
+    grep -Fq -e 'exec "$script_dir/pj" --update-skill "$@"' -e 'skill_update_branch="pj/update-github-projects-skill"' "$1"
 }
 
 remove_previous_managed_install() {
@@ -99,6 +106,7 @@ remove_previous_managed_install() {
   [ "$previous_dir" != "$launcher_dir" ] || return 0
 
   previous_target="$previous_dir/pj"
+  managed_launcher "$previous_target" || return 0
   managed_link_points_to "$previous_dir/pja" "$previous_target" || return 0
   managed_link_points_to "$previous_dir/pjcd" "$previous_target" || return 0
   if ! managed_link_points_to "$previous_dir/pjcp" "$previous_target" &&
@@ -106,7 +114,10 @@ remove_previous_managed_install() {
     return 0
   fi
 
-  rm -f "$previous_dir/pja" "$previous_dir/pjcd" "$previous_dir/pj-update-skills" || return 1
+  rm -f "$previous_dir/pja" "$previous_dir/pjcd" || return 1
+  if managed_wrapper "$previous_dir/pj-update-skills"; then
+    rm -f "$previous_dir/pj-update-skills" || return 1
+  fi
   for alias_path in "$previous_dir/pjcp" "$previous_dir/pjc"; do
     if managed_link_points_to "$alias_path" "$previous_target"; then
       rm -f "$alias_path" || return 1
@@ -116,31 +127,34 @@ remove_previous_managed_install() {
   printf 'Removed previous managed pj install from %s\n' "$previous_dir"
 }
 
-if [ -f "$install_bin_dir_file" ]; then
-  previous_launcher_dir=""
+previous_launcher_dir=""
+if [ -f "$install_bin_dir_file" ] && [ ! -L "$install_bin_dir_file" ]; then
   IFS= read -r previous_launcher_dir < "$install_bin_dir_file" || true
-  remove_previous_managed_install "$previous_launcher_dir" || exit 1
 elif [ "$launcher_dir" != "$HOME/bin" ]; then
-  remove_previous_managed_install "$HOME/bin" || exit 1
+  previous_launcher_dir="$HOME/bin"
 fi
 
-install -m 0755 "$launcher_source" "$launcher_target" || exit 1
-install -m 0755 "$skill_update_source" "$skill_update_logic_target" || exit 1
-cat > "$skill_update_target" <<'EOF_WRAPPER'
-#!/usr/bin/env bash
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
-exec "$script_dir/pj" --update-skill "$@"
-EOF_WRAPPER
-chmod 0755 "$skill_update_target" || exit 1
-for alias_name in pja pjcp pjcd; do
-  ln -sfn "$launcher_target" "$launcher_dir/$alias_name" || exit 1
+for target in "$skill_data_dir/self-update.py" "$skill_data_dir/release-version" \
+              "$launcher_target" "$skill_update_logic_target" "$skill_update_target" "$install_bin_dir_file"; do
+  if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+    echo "pj: refusing unsafe target $target" >&2
+    exit 1
+  fi
 done
-
-if managed_link_points_to "$legacy_copilot_target" "$launcher_target"; then
-  rm -f "$legacy_copilot_target" || exit 1
-fi
-
-printf '%s\n' "$launcher_dir" > "$install_bin_dir_file" || exit 1
+for entry in pj pj-update-skills pja pjcp pjcd; do
+  target="$launcher_dir/$entry"
+  if [ ! -e "$target" ] && [ ! -L "$target" ]; then continue; fi
+  if [ -f "$install_bin_dir_file" ] && [ "$previous_launcher_dir" = "$launcher_dir" ]; then
+    case "$entry" in
+      pj) managed_launcher "$target" && continue ;;
+      pj-update-skills) managed_wrapper "$target" && continue ;;
+      *) managed_link_points_to "$target" "$launcher_target" && continue ;;
+    esac
+  fi
+  echo "pj: refusing to replace unrecognised command $target" >&2
+  exit 1
+done
+(umask 077; mkdir -p "$launcher_dir" "$config_dir" "$skill_data_dir" "$workspace") || exit 1
 
 if [ ! -f "$default_backend_file" ]; then
   printf 'codex\n' > "$default_backend_file" || exit 1
@@ -266,7 +280,7 @@ strip_known_backend_blocks() {
 }
 
 write_home_context_block() {
-  cat <<'EOF_CONTEXT'
+  cat <<'EOF_CONTEXT' || exit 1
 <!-- pj-managed-projects:start -->
 ## Local `pj` operator maintenance
 
@@ -395,7 +409,7 @@ update_managed_block \
   '<!-- pj-managed-projects:start -->' \
   '<!-- pj-managed-projects:end -->' \
   '<!-- managed-projects:start -->' \
-  '<!-- managed-projects:end -->' <<'EOF_CONTEXT'
+  '<!-- managed-projects:end -->' <<'EOF_CONTEXT' || exit 1
 <!-- pj-managed-projects:start -->
 ## Shared `pj` planning workspace
 
@@ -432,7 +446,7 @@ for context in \
 done
 
 codex_rules="$HOME/.codex/rules/default.rules"
-update_managed_block "$codex_rules" '# pj-agy-subagent:start' '# pj-agy-subagent:end' <<'EOF_RULES'
+update_managed_block "$codex_rules" '# pj-agy-subagent:start' '# pj-agy-subagent:end' <<'EOF_RULES' || exit 1
 # pj-agy-subagent:start
 prefix_rule(
     pattern = ["agy"],
@@ -441,6 +455,68 @@ prefix_rule(
 )
 # pj-agy-subagent:end
 EOF_RULES
+
+# Stage on each destination filesystem. The old launcher and the new one
+# share their helpers, so keep the old files until the install record commits.
+bin_stage="$(mktemp -d "$launcher_dir/.pj-install.XXXXXX")" || exit 1
+data_stage=""
+record=""
+published=()
+backups=()
+cleanup_install() {
+  local i status=0
+  for ((i=${#published[@]}-1; i>=0; i--)); do
+    if [ -f "${backups[i]}" ]; then
+      mv -f "${backups[i]}" "${published[i]}" ||
+        { echo "pj: restore ${published[i]} from ${backups[i]}" >&2; status=1; }
+    else
+      rm -f "${published[i]}" || status=1
+    fi
+  done
+  if [ -n "$record" ]; then rm -f "$record"; fi
+  if [ "$status" -ne 0 ]; then return 1; fi
+  if [ -n "$data_stage" ]; then rm -rf "$data_stage"; fi
+  rm -rf "$bin_stage"
+}
+trap cleanup_install EXIT
+data_stage="$(mktemp -d "$skill_data_dir/.pj-install.XXXXXX")" || exit 1
+record="$(mktemp "$config_dir/.install-bin-dir.XXXXXX")" || exit 1
+printf '%s\n' "$launcher_dir" > "$record" || exit 1
+release_version="${PJ_RELEASE_VERSION:-}"
+if [ -z "$release_version" ] && [ -e "$script_dir/.git" ]; then
+  release_version="$(git -C "$script_dir" describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
+fi
+(umask 077; printf '%s\n' "${release_version#v}" > "$data_stage/release-version") || exit 1
+install -m 0644 "$script_dir/self-update.py" "$data_stage/self-update.py" || exit 1
+install -m 0755 "$skill_update_source" "$data_stage/update-managed-skills.sh" || exit 1
+install -m 0755 "$launcher_source" "$bin_stage/pj" || exit 1
+cat > "$bin_stage/pj-update-skills" <<'EOF_WRAPPER' || exit 1
+#!/usr/bin/env bash
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+exec "$script_dir/pj" --update-skill "$@"
+EOF_WRAPPER
+chmod 0755 "$bin_stage/pj-update-skills" || exit 1
+for alias_name in pja pjcp pjcd; do
+  if [ ! -L "$launcher_dir/$alias_name" ]; then
+    ln -s "$launcher_target" "$bin_stage/$alias_name" || exit 1
+  fi
+done
+
+for entry in "$bin_stage"/* "$data_stage"/*; do
+  target="${entry%/*/*}/${entry##*/}"
+  if [ -f "$target" ]; then ln "$target" "$entry.old" || exit 1; fi
+  mv -f "$entry" "$target" || exit 1
+  published+=("$target")
+  backups+=("$entry.old")
+done
+mv -f "$record" "$install_bin_dir_file" || exit 1
+published=()
+trap - EXIT
+cleanup_install || exit 1
+if managed_link_points_to "$legacy_copilot_target" "$launcher_target"; then
+  rm -f "$legacy_copilot_target" || exit 1
+fi
+remove_previous_managed_install "${previous_launcher_dir:-}" || exit 1
 
 printf 'Installed pj at %s\n' "$launcher_target"
 printf 'Installed pja -> pj at %s\n' "$launcher_dir/pja"

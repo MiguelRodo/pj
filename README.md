@@ -6,6 +6,7 @@ You can also open a single checkout in your usual agent without installing pj.
 
 | What you want | What to use |
 | --- | --- |
+| Check a standalone update after confirming support in `pj --help` | `pj self-update --check` |
 | Check the selected agent without launching it | `pj --show-default` |
 | Start Codex, Copilot or Antigravity for one session | `pjcd`, `pjcp` or `pja` |
 | Add the [github-projects skill](https://github.com/MiguelRodo/github-projects-skill) to the current repository | `pj --add-skill` |
@@ -59,9 +60,80 @@ specific absolute or home-relative location:
 PJ_BIN_DIR='~/tools/bin' bash install.sh
 ```
 
-Reinstalling preserves saved backend/model choices and user-owned guidance. The
+The installer refuses unrelated commands at `pj`, `pja`, `pjcp`, `pjcd` and
+`pj-update-skills`. Reinstalling preserves saved backend/model choices and user-owned guidance. The
 detailed installation and migration guarantees live in `AGENTS.md` and the
 regression suite rather than being duplicated here.
+
+## Standalone releases and updates
+
+Use Bash and Python 3.8+ on Linux, including HPC and WSL, or macOS.
+The release archive works on amd64 and arm64. Start by checking
+`type -a pj` and `pj --help` if pj is installed. Release v0.1.6 predates
+this feature and can interpret `self-update` as a prompt. Wait for a
+release containing `self-update.py` before using the new installation path.
+
+### First installation
+
+Download and review the bootstrap script in an empty directory. It selects
+GitHub’s latest stable release. To select a particular release, append
+`--version X.Y.Z` with the three version numbers.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MiguelRodo/pj/main/self-update.py -o self-update.py
+python3 -I -B self-update.py --install
+```
+
+The bootstrap defaults to `~/.local/bin`. Set `PJ_BIN_DIR` to choose another
+physical directory below your home directory. The installer creates private
+directories. Existing bin and data directories, including `~/.local` for the default layout, must belong to you and allow
+only you to write. The bootstrap refuses an existing launcher on
+PATH or a recorded installation. It runs the release’s installer for initial
+workspace, alias and guidance setup. If setup fails, correct the reported
+path or permissions and rerun the same command. Changing the bin directory
+keeps the previous launcher until the new launcher and aliases are in place.
+
+### Existing installations
+
+For an older user-local installation, rerun the original installer from a
+compatible release in the same location. Confirm `pj --help` lists
+`self-update`. Untagged checkouts require an explicit version for the
+first update. Offline rollback also works after restoring an unversioned
+installation. Keep the existing installer for recovery.
+
+| Goal | Command |
+| --- | --- |
+| Read release metadata without changing files | `pj self-update --check` |
+| Upgrade only when a newer stable release exists | `pj self-update` |
+| Select a specific stable release, including a downgrade | `pj self-update --version X.Y.Z` |
+| Restore the previous scripts offline | `pj self-update --rollback` |
+
+Only the exact leading command in `pj` selects maintenance. Use
+`pj -- self-update` to send those words to your agent. `pj --update-skill`
+continues to update the managed GitHub Projects skill separately.
+A compatible [setupmjr](https://miguelrodo.github.io/setupmjr/install.html#updating-installed-tools)
+can run `setupmjr update --all` to update pj alongside other installed tools.
+
+### Verification and recovery
+
+The bootstrap script and updater trust GitHub over HTTPS. They require a
+single uploaded archive for the tag and verify its GitHub SHA-256 before
+reading the expected regular files. Older releases are mutable and v0.1.6
+has no independent signature asset. For immutable releases, the updater also
+runs [gh release verify-asset](https://cli.github.com/manual/gh_release_verify-asset)
+when GitHub CLI is installed. A failed verification aborts the operation.
+If `gh` is absent, it warns that only the API digest was checked.
+The updater stages the launcher, skill
+updater and release helper beside their targets. It preserves aliases,
+preferences and guidance, and stores the previous scripts and hashes in
+`${XDG_DATA_HOME:-$HOME/.local/share}/pj/previous-release.json` for offline
+rollback. Keep that directory private. Each replacement is atomic, though
+a power loss can interrupt the sequence. Run the original installer again
+if the launcher cannot start.
+
+For an APT installation, refresh the package indexes and run
+`sudo apt-get install --only-upgrade pj`. Resolve duplicate copies on PATH first.
+Rebuild a root-owned container from reviewed pins instead of running as root.
 
 ## Configure the backend and model
 
