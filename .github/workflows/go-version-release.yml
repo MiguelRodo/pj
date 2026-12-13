@@ -3,7 +3,7 @@ name: Go Version and Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       version:
@@ -16,6 +16,10 @@ on:
         description: 'Force specified version, ignoring strict version progression checks.'
         required: false
 
+concurrency:
+  group: pj-release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -26,7 +30,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: MiguelRodo/actions/go-version-release@bf850afe48d42ac221079cfede39021d0574c15a # v3.0.0
+      - uses: MiguelRodo/actions/go-version-release@c84c08fd2f70b83f1785ff2be43bee4e4627da9f # v4.0.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           version: ${{ inputs.version }}

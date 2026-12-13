@@ -65,6 +65,16 @@ The installer refuses unrelated commands at `pj`, `pja`, `pjcp`, `pjcd` and
 detailed installation and migration guarantees live in `AGENTS.md` and the
 regression suite rather than being duplicated here.
 
+## Publishing a release
+
+Run [Go Version and Release](.github/workflows/go-version-release.yml) on
+tested `main` with an exact `version` or a `bump_type`. A full `vX.Y.Z` tag push
+also triggers publication. Check the immutable release archive, checksums
+and architecture-independent Debian package. The
+[APT importer](https://github.com/MiguelRodo/apt-miguelrodo/actions/workflows/import-pj-release.yml)
+runs hourly or on demand. Retry a failed import with that version and verify
+the signed index instead of rebuilding the package.
+
 ## Standalone releases and updates
 
 Use Bash and Python 3.8+ on Linux, including HPC and WSL, or macOS.
