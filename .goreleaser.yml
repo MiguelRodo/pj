@@ -13,6 +13,7 @@ archives:
     files:
       - pj
       - install.sh
+      - self-update.py
       - update-managed-skills.sh
       - README.md
 

@@ -17,6 +17,7 @@ Usage:
   pj --init [--project KEY] [--issue-store OWNER/REPO] [--subproject KEY] [--yes]
   pj --add-skill
   pj --update-skill
+  pj self-update [--check] [--version X.Y.Z] | pj self-update --rollback
 
 Launchers:
   pj              Use the configured default backend
@@ -69,6 +70,21 @@ case "${1:-}" in
     exit 0
     ;;
 esac
+
+# Only the bare leading command is reserved. After -- it remains prompt text.
+if [ "${0##*/}" = pj ] && [ "${1:-}" = self-update ] && { [ "$#" -eq 1 ] || [[ "$2" = -* ]]; }; then
+  shift
+  case "$0" in
+    /usr/bin/pj|/bin/pj)
+      echo "pj current=unknown target=unknown method=apt outcome=managed"
+      echo "pj: use apt-get install --only-upgrade pj" >&2
+      exit 1 ;;
+  esac
+  helper="${XDG_DATA_HOME:-$HOME/.local/share}/pj/self-update.py"
+  [ -f "$helper" ] && [ ! -L "$helper" ] || { echo "pj: expected a standalone installation" >&2; exit 1; }
+  [ "$EUID" != 0 ] || { echo "pj: rebuild the image or use your package manager" >&2; exit 1; }
+  exec python3 -I -B "$helper" --launcher "$0" "$@"
+fi
 
 canonical_backend() {
   case "$1" in

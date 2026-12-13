@@ -63,6 +63,52 @@ Reinstalling preserves saved backend/model choices and user-owned guidance. The
 detailed installation and migration guarantees live in `AGENTS.md` and the
 regression suite rather than being duplicated here.
 
+## Standalone releases and updates
+
+Use Bash and Python 3.8+ on Linux (including HPC and WSL) or macOS. The
+archive is architecture-independent. The first installation requires a release
+containing `self-update.py`. Older releases including v0.1.6 lack that helper
+and reject the new installation path. Their launcher can interpret
+`self-update` as a prompt, so check `pj --help` before using this command.
+
+For a clean user installation, download the bootstrap script into an empty
+directory and review it before running it. It uses GitHub’s latest stable
+release by default. Add `--version X.Y.Z` to install a specific stable release.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MiguelRodo/pj/main/self-update.py -o self-update.py
+python3 -I -B self-update.py --install
+pj self-update --check
+pj self-update
+pj self-update --version X.Y.Z
+pj self-update --rollback
+```
+
+The check reads release metadata only. Ordinary updates skip equal or older
+versions. Use an explicit version to downgrade. Standalone installs from
+untagged checkouts require an explicit version for their first update.
+Only the exact leading command in `pj` selects maintenance. Use
+`pj -- self-update` to send those words to your agent. `pj --update-skill`
+continues to update the managed GitHub Projects skill separately.
+
+The bootstrap script and updater trust GitHub over HTTPS. They require a
+single uploaded archive for the tag and verify its GitHub SHA-256 before
+reading the expected regular files. Older releases are mutable and v0.1.6
+has no independent signature asset. For immutable releases, the updater also
+runs [gh release verify-asset](https://cli.github.com/manual/gh_release_verify-asset)
+when GitHub CLI is installed. A failed verification aborts the operation.
+If `gh` is absent, it warns that only the API digest was checked.
+The updater stages the launcher, skill
+updater and release helper beside their targets. It preserves aliases,
+preferences and guidance, and stores the previous scripts and hashes in
+`${XDG_DATA_HOME:-$HOME/.local/share}/pj/previous-release.json` for offline
+rollback. Keep that directory private. Each replacement is atomic, though
+a power loss can interrupt the sequence. Run the original installer again
+if the launcher cannot start.
+
+Use APT for an APT installation. Resolve duplicate copies on PATH first.
+Rebuild a root-owned container from reviewed pins instead of running as root.
+
 ## Configure the backend and model
 
 Inspect or change the saved default backend:

@@ -124,6 +124,18 @@ elif [ "$launcher_dir" != "$HOME/bin" ]; then
   remove_previous_managed_install "$HOME/bin" || exit 1
 fi
 
+for target in "$skill_data_dir/self-update.py" "$skill_data_dir/release-version"; do
+  if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+    echo "pj: refusing unsafe target $target" >&2
+    exit 1
+  fi
+done
+install -m 0644 "$script_dir/self-update.py" "$skill_data_dir/self-update.py" || exit 1
+release_version="${PJ_RELEASE_VERSION:-}"
+if [ -z "$release_version" ] && [ -e "$script_dir/.git" ]; then
+  release_version="$(git -C "$script_dir" describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)"
+fi
+printf '%s\n' "${release_version#v}" > "$skill_data_dir/release-version" || exit 1
 install -m 0755 "$launcher_source" "$launcher_target" || exit 1
 install -m 0755 "$skill_update_source" "$skill_update_logic_target" || exit 1
 cat > "$skill_update_target" <<'EOF_WRAPPER'
