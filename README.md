@@ -80,8 +80,8 @@ the signed index instead of rebuilding the package.
 Use Bash and Python 3.8+ on Linux, including HPC and WSL, or macOS.
 The release archive works on amd64 and arm64. Start by checking
 `type -a pj` and `pj --help` if pj is installed. Release v0.1.6 predates
-this feature and can interpret `self-update` as a prompt. Wait for a
-release containing `self-update.py` before using the new installation path.
+this feature and can interpret `self-update` as a prompt. Standalone installation
+and self-update are available from [v0.2.0](https://github.com/MiguelRodo/pj/releases/tag/v0.2.0).
 
 ### First installation
 
@@ -90,7 +90,7 @@ GitHub’s latest stable release. To select a particular release, append
 `--version X.Y.Z` with the three version numbers.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MiguelRodo/pj/main/self-update.py -o self-update.py
+curl -fsSL https://raw.githubusercontent.com/MiguelRodo/pj/v0.2.0/self-update.py -o self-update.py
 python3 -I -B self-update.py --install
 ```
 
