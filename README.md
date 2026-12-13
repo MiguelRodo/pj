@@ -6,6 +6,7 @@ You can also open a single checkout in your usual agent without installing pj.
 
 | What you want | What to use |
 | --- | --- |
+| Check a standalone update after confirming support in `pj --help` | `pj self-update --check` |
 | Check the selected agent without launching it | `pj --show-default` |
 | Start Codex, Copilot or Antigravity for one session | `pjcd`, `pjcp` or `pja` |
 | Add the [github-projects skill](https://github.com/MiguelRodo/github-projects-skill) to the current repository | `pj --add-skill` |
@@ -65,31 +66,49 @@ regression suite rather than being duplicated here.
 
 ## Standalone releases and updates
 
-Use Bash and Python 3.8+ on Linux (including HPC and WSL) or macOS. The
-archive is architecture-independent. The first installation requires a release
-containing `self-update.py`. Older releases including v0.1.6 lack that helper
-and reject the new installation path. Their launcher can interpret
-`self-update` as a prompt, so check `pj --help` before using this command.
+Use Bash and Python 3.8+ on Linux, including HPC and WSL, or macOS.
+The release archive works on amd64 and arm64. Start by checking
+`type -a pj` and `pj --help` if pj is installed. Release v0.1.6 predates
+this feature and can interpret `self-update` as a prompt. Wait for a
+release containing `self-update.py` before using the new installation path.
 
-For a clean user installation, download the bootstrap script into an empty
-directory and review it before running it. It uses GitHub’s latest stable
-release by default. Add `--version X.Y.Z` to install a specific stable release.
+### First installation
+
+Download and review the bootstrap script in an empty directory. It selects
+GitHub’s latest stable release. To select a particular release, append
+`--version X.Y.Z` with the three version numbers.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MiguelRodo/pj/main/self-update.py -o self-update.py
 python3 -I -B self-update.py --install
-pj self-update --check
-pj self-update
-pj self-update --version X.Y.Z
-pj self-update --rollback
 ```
 
-The check reads release metadata only. Ordinary updates skip equal or older
-versions. Use an explicit version to downgrade. Standalone installs from
-untagged checkouts require an explicit version for their first update.
+The bootstrap defaults to `~/.local/bin`. Set `PJ_BIN_DIR` to choose another
+directory below your home directory. It refuses an existing launcher on
+PATH or a recorded installation. It runs the release’s installer for initial
+workspace, alias and guidance setup.
+
+### Existing installations
+
+For an older user-local installation, rerun the original installer from a
+compatible release in the same location. Confirm `pj --help` lists
+`self-update`. Untagged checkouts require an explicit version for the
+first update. Keep the existing installer for recovery.
+
+| Goal | Command |
+| --- | --- |
+| Read release metadata without changing files | `pj self-update --check` |
+| Upgrade only when a newer stable release exists | `pj self-update` |
+| Select a specific stable release, including a downgrade | `pj self-update --version X.Y.Z` |
+| Restore the previous scripts offline | `pj self-update --rollback` |
+
 Only the exact leading command in `pj` selects maintenance. Use
 `pj -- self-update` to send those words to your agent. `pj --update-skill`
 continues to update the managed GitHub Projects skill separately.
+A compatible [setupmjr](https://miguelrodo.github.io/setupmjr/install.html#updating-installed-tools)
+can run `setupmjr update --all` to update pj alongside other installed tools.
+
+### Verification and recovery
 
 The bootstrap script and updater trust GitHub over HTTPS. They require a
 single uploaded archive for the tag and verify its GitHub SHA-256 before
@@ -106,7 +125,8 @@ rollback. Keep that directory private. Each replacement is atomic, though
 a power loss can interrupt the sequence. Run the original installer again
 if the launcher cannot start.
 
-Use APT for an APT installation. Resolve duplicate copies on PATH first.
+For an APT installation, refresh the package indexes and run
+`sudo apt-get install --only-upgrade pj`. Resolve duplicate copies on PATH first.
 Rebuild a root-owned container from reviewed pins instead of running as root.
 
 ## Configure the backend and model
