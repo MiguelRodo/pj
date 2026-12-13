@@ -53,6 +53,13 @@ def fetch(url, timeout):
         return io.BytesIO(b"truncated")
     return io.BytesIO(archive.getvalue())
 urllib.request.urlopen = fetch
+if scenario == "swap":
+    replace = os.replace
+    def fail_backup(src, dest):
+        if Path(dest).name == "previous-release.json" and not str(src).endswith(".saved"):
+            raise OSError("injected replacement failure")
+        replace(src, dest)
+    os.replace = fail_backup
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0],run_name="__main__")
 PY
@@ -62,7 +69,32 @@ ln -s /bin/true "$tmp/bin/pj"
 if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
 [ ! -e "$PJ_BIN_DIR/pj" ]
 rm "$tmp/bin/pj"
-TARGET=0.1.0 python3 -I -B self-update.py --install >/dev/null
+for name in pj pj-update-skills pja pjcp pjcd; do
+  printf original > "$PJ_BIN_DIR/$name"
+  if bash install.sh; then exit 1; fi
+  [ "$(cat "$PJ_BIN_DIR/$name")" = original ]
+  [ ! -e "$XDG_CONFIG_HOME/pj/install-bin-dir" ]
+  rm "$PJ_BIN_DIR/$name"
+done
+chmod 0775 "$HOME/.local"
+if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
+chmod 0755 "$HOME/.local"
+chmod 0775 "$PJ_BIN_DIR"
+if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
+mv "$PJ_BIN_DIR" "$HOME/bin"
+chmod 0755 "$HOME/bin"
+ln -s "$HOME/bin" "$PJ_BIN_DIR"
+if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
+rm "$PJ_BIN_DIR"
+mkdir "$HOME/AGENTS.md"
+if TARGET=0.1.0 python3 -I -B self-update.py --install; then exit 1; fi
+[ ! -e "$PJ_BIN_DIR/pj" ] && [ ! -e "$XDG_CONFIG_HOME/pj/install-bin-dir" ] || exit 1
+rmdir "$HOME/AGENTS.md"
+(umask 002; TARGET=0.1.0 python3 -I -B self-update.py --install >/dev/null)
+ln -sfn "$tmp/bin/codex" "$PJ_BIN_DIR/pja"
+if bash install.sh; then exit 1; fi
+[ "$(readlink "$PJ_BIN_DIR/pja")" = "$tmp/bin/codex" ]
+ln -sfn "$PJ_BIN_DIR/pj" "$PJ_BIN_DIR/pja"
 cp "$PJ_BIN_DIR/pj" "$tmp/original"
 [ "$(pj --show-default)" = codex ]
 pj -- self-update | grep -F self-update
@@ -79,9 +111,31 @@ pj self-update | grep outcome=updated
 grep -Fx '# 0.2.0' "$XDG_DATA_HOME/pj/update-managed-skills.sh"
 SCENARIO=check pj self-update | grep outcome=current
 TARGET=0.1.0 pj self-update | grep outcome=ahead
+data="$XDG_DATA_HOME/pj"
+snapshot() {
+  sha256sum "$PJ_BIN_DIR/pj" "$data/"{self-update.py,update-managed-skills.sh,release-version,previous-release.json}
+}
+snapshot > "$tmp/before"
+if pj self-update --r; then exit 1; fi
+if pj self-update --v 0.3.0; then exit 1; fi
+if TARGET=0.3.0 SCENARIO=swap pj self-update; then exit 1; fi
+snapshot | cmp "$tmp/before" -
 SCENARIO=offline pj self-update --rollback | grep outcome=rolled-back
 cmp "$PJ_BIN_DIR/pj" "$tmp/original"
 TARGET=0.3.0 pj self-update --version 0.3.0 | grep outcome=updated
+rm "$data/release-version"
+ln -s "$tmp/missing" "$data/release-version"
+if PJ_BIN_DIR="$HOME/bin" bash install.sh; then exit 1; fi
+[ "$(pj --show-default)" = codex ]
+[ -L "$PJ_BIN_DIR/pja" ]
+rm "$data/release-version"
+echo original > "$tmp/unrelated"
+ln "$tmp/unrelated" "$data/release-version"
+PJ_RELEASE_VERSION=dev bash install.sh >/dev/null
+[ "$(cat "$tmp/unrelated")" = original ]
+pj self-update --version 0.2.0 | grep outcome=updated
+SCENARIO=offline pj self-update --rollback | grep target=dev
+SCENARIO=offline pj self-update --rollback | grep target=0.2.0
 ln -s /bin/true "$tmp/bin/pj"
 if pj self-update; then exit 1; fi
 [ "$(pj --show-default)" = codex ]

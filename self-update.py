@@ -120,11 +120,20 @@ def update(args, launcher):
     outcome = "failed"
     try:
         require(os.getuid() != 0, "use the original installer or rebuild the image without elevation")
+        local = HOME / ".local"
+        if os.path.lexists(local) and (local in DATA.parents or (launcher and local in launcher.parents)):
+            owned(local, True)
         if args.install:
             require(not os.path.lexists(CONFIG / "install-bin-dir"), "existing installation; use pj self-update")
             bindir = Path(os.environ.get("PJ_BIN_DIR") or HOME / ".local/bin").expanduser()
-            require(bindir.is_absolute() and HOME.resolve() in bindir.resolve().parents,
-                    "choose a user bin directory below HOME")
+            require(bindir.is_absolute() and bindir.resolve() == bindir and HOME.resolve() in bindir.parents,
+                    "choose a physical user bin directory below HOME")
+            for directory in (bindir, DATA):
+                if os.path.lexists(directory):
+                    owned(directory, True)
+            for name in ("self-update.py", "update-managed-skills.sh", "release-version", "previous-release.json"):
+                if os.path.lexists(DATA / name):
+                    owned(DATA / name)
             for name in ("pj", "pja", "pjcd", "pjcp", "pj-update-skills"):
                 require(not os.path.lexists(bindir / name), f"existing {bindir / name}; inspect it first")
         else:
@@ -142,7 +151,7 @@ def update(args, launcher):
             for path in [*paths.values(), marker]:
                 owned(path)
             current = marker.read_text().strip() or "dev"
-            require(STABLE.fullmatch(current) or args.version, "unversioned install; select --version X.Y.Z")
+            require(STABLE.fullmatch(current) or args.version or args.rollback, "unversioned install; select --version X.Y.Z")
         for directory in os.get_exec_path():
             other = Path(directory) / "pj"
             require(not os.path.lexists(other) or other.absolute() == launcher,
@@ -186,7 +195,7 @@ def update(args, launcher):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="pj self-update")
+    parser = argparse.ArgumentParser(prog="pj self-update", allow_abbrev=False)
     parser.add_argument("--install", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--launcher", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--version", metavar="X.Y.Z")

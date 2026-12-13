@@ -60,7 +60,8 @@ specific absolute or home-relative location:
 PJ_BIN_DIR='~/tools/bin' bash install.sh
 ```
 
-Reinstalling preserves saved backend/model choices and user-owned guidance. The
+The installer refuses unrelated commands at `pj`, `pja`, `pjcp`, `pjcd` and
+`pj-update-skills`. Reinstalling preserves saved backend/model choices and user-owned guidance. The
 detailed installation and migration guarantees live in `AGENTS.md` and the
 regression suite rather than being duplicated here.
 
@@ -84,16 +85,21 @@ python3 -I -B self-update.py --install
 ```
 
 The bootstrap defaults to `~/.local/bin`. Set `PJ_BIN_DIR` to choose another
-directory below your home directory. It refuses an existing launcher on
+physical directory below your home directory. The installer creates private
+directories. Existing bin and data directories, including `~/.local` for the default layout, must belong to you and allow
+only you to write. The bootstrap refuses an existing launcher on
 PATH or a recorded installation. It runs the release’s installer for initial
-workspace, alias and guidance setup.
+workspace, alias and guidance setup. If setup fails, correct the reported
+path or permissions and rerun the same command. Changing the bin directory
+keeps the previous launcher until the new launcher and aliases are in place.
 
 ### Existing installations
 
 For an older user-local installation, rerun the original installer from a
 compatible release in the same location. Confirm `pj --help` lists
 `self-update`. Untagged checkouts require an explicit version for the
-first update. Keep the existing installer for recovery.
+first update. Offline rollback also works after restoring an unversioned
+installation. Keep the existing installer for recovery.
 
 | Goal | Command |
 | --- | --- |
